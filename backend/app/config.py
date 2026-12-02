@@ -1,19 +1,41 @@
-from functools import lru_cache
 import os
+from functools import lru_cache
 from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
 
 
+def _default_origin(local_origin: str) -> str:
+    render_origin = os.getenv("RENDER_EXTERNAL_URL")
+    if render_origin:
+        return render_origin
+    if os.getenv("VERCEL_ENV") == "production":
+        production_url = os.getenv("VERCEL_PROJECT_PRODUCTION_URL")
+        if production_url:
+            return f"https://{production_url}"
+    vercel_url = os.getenv("VERCEL_URL")
+    if vercel_url:
+        return f"https://{vercel_url}"
+    return local_origin
+
+
+def _default_environment() -> str:
+    vercel_environment = os.getenv("VERCEL_ENV")
+    if vercel_environment:
+        return vercel_environment
+    return "production" if os.getenv("VERCEL") else "development"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=str(ROOT_ENV), env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "DevOps Intelligence"
-    app_origin: str = Field(default_factory=lambda: os.getenv("RENDER_EXTERNAL_URL") or "http://localhost:5173")
-    api_origin: str = Field(default_factory=lambda: os.getenv("RENDER_EXTERNAL_URL") or "http://localhost:8000")
-    environment: str = "development"
+    app_origin: str = Field(default_factory=lambda: _default_origin("http://localhost:5173"))
+    api_origin: str = Field(default_factory=lambda: _default_origin("http://localhost:8000"))
+    environment: str = Field(default_factory=_default_environment)
     port: int = 8000
     auto_migrate: bool = True
 

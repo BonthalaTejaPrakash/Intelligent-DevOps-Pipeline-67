@@ -16,6 +16,12 @@ Email/password accounts use salted PBKDF2 hashes and revocable HttpOnly sessions
 
 Start the PostgreSQL, Redis, FastAPI, worker, and frontend containers with `docker compose -f docker-compose.yml up --build -d`. Open http://localhost:8080. The API's app origin defaults to this local URL; set `DEPLOY_APP_ORIGIN` when deploying behind a different HTTPS domain. On Render, `RENDER_EXTERNAL_URL` is used as the default for both origins when the frontend and API share one service. If they use separate services, set `APP_ORIGIN` to the frontend URL and `API_ORIGIN` to the API URL. For a public deployment, also configure secure cookies, provider callback URLs, and production secrets in `.env`.
 
+## Vercel Services
+
+`vercel.json` deploys the Vite frontend at `/`, routes `/api/*` to FastAPI, and runs the Python queue worker as a private Vercel daemon. The FastAPI service is pinned to Python 3.13 because the project's pinned `psycopg` binary package does not provide a Python 3.14 wheel. The separate root Node/SQLite app is intentionally not included in this layout. Frontend requests already use same-origin `/api` paths, and FastAPI routes keep the `/api` prefix; no service binding is needed for this browser-to-public-route flow.
+
+Configure `DATABASE_URL`, `APP_ORIGIN`, `API_ORIGIN`, `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and the required auth/encryption secrets in Vercel's environment settings. Set both origins to the public Vercel project URL when the frontend and API share a domain. Configure a durable object-storage provider if the app must persist uploaded artifacts. The worker daemon runs only in production; its provisional region is `bom1` and should be aligned with the database region.
+
 ## Hosted deployment
 
 The Sites manifest binds DB to the site's D1 database. Build output includes schema migrations under dist/.openai/drizzle. Production and local records are independent. The deployed worker requires no database URL or database service key.

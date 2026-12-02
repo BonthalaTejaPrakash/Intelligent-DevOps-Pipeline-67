@@ -48,12 +48,53 @@ def test_cross_origin_mutation_rejected():
 def test_render_external_url_is_used_when_origins_are_not_configured(monkeypatch):
     monkeypatch.delenv("APP_ORIGIN", raising=False)
     monkeypatch.delenv("API_ORIGIN", raising=False)
+    monkeypatch.delenv("VERCEL_URL", raising=False)
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    monkeypatch.delenv("VERCEL_PROJECT_PRODUCTION_URL", raising=False)
     monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://devops.example.onrender.com")
 
     settings = Settings(_env_file=None)
 
     assert settings.app_origin == "https://devops.example.onrender.com"
     assert settings.api_origin == "https://devops.example.onrender.com"
+
+
+def test_vercel_url_is_used_when_origins_are_not_configured(monkeypatch):
+    monkeypatch.delenv("APP_ORIGIN", raising=False)
+    monkeypatch.delenv("API_ORIGIN", raising=False)
+    monkeypatch.delenv("RENDER_EXTERNAL_URL", raising=False)
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    monkeypatch.delenv("VERCEL_PROJECT_PRODUCTION_URL", raising=False)
+    monkeypatch.setenv("VERCEL_URL", "devops.example.vercel.app")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.app_origin == "https://devops.example.vercel.app"
+    assert settings.api_origin == "https://devops.example.vercel.app"
+
+
+def test_vercel_production_origin_uses_project_domain(monkeypatch):
+    monkeypatch.delenv("APP_ORIGIN", raising=False)
+    monkeypatch.delenv("API_ORIGIN", raising=False)
+    monkeypatch.delenv("RENDER_EXTERNAL_URL", raising=False)
+    monkeypatch.setenv("VERCEL_ENV", "production")
+    monkeypatch.setenv("VERCEL_URL", "deployment-hash.vercel.app")
+    monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "devops.example.vercel.app")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.app_origin == "https://devops.example.vercel.app"
+    assert settings.api_origin == "https://devops.example.vercel.app"
+
+
+def test_vercel_environment_uses_platform_environment(monkeypatch):
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("VERCEL_ENV", "preview")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.environment == "preview"
 
 
 def test_unsigned_webhooks_and_jobs_tick_rejected():

@@ -17,5 +17,6 @@ frontend/tsconfig.tsbuildinfo
 .DS_Store
 .coverage
 *.log
+**/.vercel/
 
 data/
