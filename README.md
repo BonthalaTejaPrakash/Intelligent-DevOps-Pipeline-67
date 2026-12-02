@@ -18,7 +18,7 @@ Start the PostgreSQL, Redis, FastAPI, worker, and frontend containers with `dock
 
 ## Vercel Services
 
-`vercel.json` deploys the Vite frontend at `/`, routes `/api/*` to FastAPI, and runs the Python queue worker as a private Vercel daemon. The FastAPI service is pinned to Python 3.13 because the project's pinned `psycopg` binary package does not provide a Python 3.14 wheel. The separate root Node/SQLite app is intentionally not included in this layout. Frontend requests already use same-origin `/api` paths, and FastAPI routes keep the `/api` prefix; no service binding is needed for this browser-to-public-route flow.
+`vercel.json` deploys the Vite frontend at `/`, routes `/api/*` to FastAPI, and runs the Python queue worker as a private Vercel daemon. The frontend service rewrites client-side routes to `index.html` so direct links such as `/login` and `/signup` work. The FastAPI service is pinned to Python 3.13 because the project's pinned `psycopg` binary package does not provide a Python 3.14 wheel. The separate root Node/SQLite app is intentionally not included in this layout. Frontend requests already use same-origin `/api` paths, and FastAPI routes keep the `/api` prefix; no service binding is needed for this browser-to-public-route flow.
 
 Configure `DATABASE_URL`, `APP_ORIGIN`, `API_ORIGIN`, `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and the required auth/encryption secrets in Vercel's environment settings. Set both origins to the public Vercel project URL when the frontend and API share a domain. Configure a durable object-storage provider if the app must persist uploaded artifacts. The worker daemon runs only in production; its provisional region is `bom1` and should be aligned with the database region.
 
