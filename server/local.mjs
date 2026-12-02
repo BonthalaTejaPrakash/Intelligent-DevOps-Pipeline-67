@@ -4,7 +4,7 @@ import {openDatabase} from './local-database.mjs';
 const database=openDatabase(process.env.DATABASE_FILE||'data/workspace.sqlite');
 const env={...process.env,DB:database};
 const host=process.env.HOST||'127.0.0.1',port=Number(process.env.PORT||4080);
-const origin=process.env.APP_ORIGIN||'http://'+host+':'+port;
+const origin=process.env.APP_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://'+host+':'+port;
 const server=http.createServer(async(req,res)=>{
  try{
  let chunks=[],size=0;for await(const chunk of req){size+=chunk.length;if(size>2100000){res.writeHead(413).end();return;}chunks.push(chunk);}

@@ -2,7 +2,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.main import create_app
 
 
@@ -43,6 +43,17 @@ def test_cross_origin_mutation_rejected():
         json={"email": "a@b.com", "password": "password123"},
     )
     assert resp.status_code == 403
+
+
+def test_render_external_url_is_used_when_origins_are_not_configured(monkeypatch):
+    monkeypatch.delenv("APP_ORIGIN", raising=False)
+    monkeypatch.delenv("API_ORIGIN", raising=False)
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://devops.example.onrender.com")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.app_origin == "https://devops.example.onrender.com"
+    assert settings.api_origin == "https://devops.example.onrender.com"
 
 
 def test_unsigned_webhooks_and_jobs_tick_rejected():

@@ -8,13 +8,13 @@ The application owns its SQLite schema, accounts, sessions, reports and pipeline
 
 Use Node 24 or later. Run `npm run build`, `npm test`, then `npm start`. Open http://127.0.0.1:4080. The start command runs both the local API and the background scheduler (when JOB_SECRET is configured), so queued repository imports and later sync pages continue processing. The server initializes data/workspace.sqlite and applies versioned migrations automatically. DATABASE_FILE overrides the location. Docker Compose mounts a named volume at /app/data. For backups use SQLite's online backup facility, or stop the server before copying the database and associated WAL files.
 
-For HTTPS deployment configure APP_ORIGIN. Copy .env.example to .env if using optional integrations. Set CONNECTOR_ENCRYPTION_KEY to 32 random bytes encoded as Base64 and JOB_SECRET to a separate random secret for the worker. Run the scheduler with node --env-file=.env server/runner.mjs. Back up the encryption key separately.
+For HTTPS deployment configure APP_ORIGIN. On Render, the public service URL is used as the origin by default; remove any incorrect APP_ORIGIN override or set it to the exact public URL. Copy .env.example to .env if using optional integrations. Set CONNECTOR_ENCRYPTION_KEY to 32 random bytes encoded as Base64 and JOB_SECRET to a separate random secret for the worker. Run the scheduler with node --env-file=.env server/runner.mjs. Back up the encryption key separately.
 
 Email/password accounts use salted PBKDF2 hashes and revocable HttpOnly sessions. Password registration signs the user in immediately. Optional password recovery uses RESET_EMAIL_API_KEY (Resend) and RESET_EMAIL_FROM (a verified sender). Optional Google sign-in uses GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET with /api/auth/callback. If the Google email already belongs to an account, sign in with that account first, then connect Google from Account; linking requires a verified matching email and an authenticated session. Saved reports require the owner's session. Access checks are performed on the server.
 
 ## Containerized frontend and API
 
-Start the PostgreSQL, Redis, FastAPI, worker, and frontend containers with `docker compose -f docker-compose.yml up --build -d`. Open http://localhost:8080. The API's app origin defaults to this local URL; set `DEPLOY_APP_ORIGIN` when deploying behind a different HTTPS domain. For a public deployment, also configure the public `API_ORIGIN`, secure cookies, provider callback URLs, and production secrets in `.env`.
+Start the PostgreSQL, Redis, FastAPI, worker, and frontend containers with `docker compose -f docker-compose.yml up --build -d`. Open http://localhost:8080. The API's app origin defaults to this local URL; set `DEPLOY_APP_ORIGIN` when deploying behind a different HTTPS domain. On Render, `RENDER_EXTERNAL_URL` is used as the default for both origins when the frontend and API share one service. If they use separate services, set `APP_ORIGIN` to the frontend URL and `API_ORIGIN` to the API URL. For a public deployment, also configure secure cookies, provider callback URLs, and production secrets in `.env`.
 
 ## Hosted deployment
 

@@ -1,5 +1,7 @@
 from functools import lru_cache
+import os
 from pathlib import Path
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
@@ -9,8 +11,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=str(ROOT_ENV), env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "DevOps Intelligence"
-    app_origin: str = "http://localhost:5173"
-    api_origin: str = "http://localhost:8000"
+    app_origin: str = Field(default_factory=lambda: os.getenv("RENDER_EXTERNAL_URL") or "http://localhost:5173")
+    api_origin: str = Field(default_factory=lambda: os.getenv("RENDER_EXTERNAL_URL") or "http://localhost:8000")
     environment: str = "development"
     port: int = 8000
     auto_migrate: bool = True
