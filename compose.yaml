@@ -1,0 +1,21 @@
+services:
+  api:
+    build: .
+    env_file: .env
+    restart: unless-stopped
+    volumes:
+      - workspace_data:/app/data
+    ports:
+      - "127.0.0.1:4080:4080"
+  scheduler:
+    build: .
+    depends_on: [api]
+    env_file: .env
+    command: ["node", "server/runner.mjs"]
+    environment:
+      TICK_URL: http://api:4080/api/jobs/tick
+    restart: unless-stopped
+
+
+volumes:
+  workspace_data:

@@ -1,0 +1,67 @@
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from app.config import get_settings
+from app.main import create_app
+
+
+def _client_without_lifespan() -> TestClient:
+    app = create_app()
+    # Skip DB pool startup in stateless security middleware / public endpoint tests
+    app.router.lifespan_context = None  # type: ignore[assignment]
+    return TestClient(app)
+
+
+def test_status_discloses_flags_only_no_secrets(monkeypatch):
+    monkeypatch.setenv("GITHUB_CLIENT_ID", "gh-id-123")
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "super-secret-value-never-leak")
+    get_settings.cache_clear()
+    client = _client_without_lifespan()
+    resp = client.get("/api/status")
+    assert resp.status_code == 200
+    body = resp.text
+    assert "super-secret-value-never-leak" not in body
+    data = resp.json()
+    assert isinstance(data["authReady"], bool)
+    assert "connectors" in data
+    get_settings.cache_clear()
+
+
+def test_login_returns_clean_503_when_db_unconnected():
+    client = _client_without_lifespan()
+    resp = client.post("/api/auth/login", json={"email": "a@b.com", "password": "password123"})
+    assert resp.status_code == 503
+    assert "PostgreSQL" in resp.json()["detail"]
+
+
+def test_cross_origin_mutation_rejected():
+    client = _client_without_lifespan()
+    resp = client.post(
+        "/api/auth/login",
+        headers={"Origin": "https://evil.example.com"},
+        json={"email": "a@b.com", "password": "password123"},
+    )
+    assert resp.status_code == 403
+
+
+def test_unsigned_webhooks_and_jobs_tick_rejected():
+    client = _client_without_lifespan()
+    assert client.post("/api/github/webhook", content=b"{}").status_code == 403
+    assert client.post("/api/telegram/hook", json={}).status_code == 403
+    assert client.post("/api/jobs/tick").status_code == 403
+
+
+def test_frontend_bundle_contains_no_demo_generators_or_ai_watermarks():
+    dist_dir = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if not dist_dir.exists():
+        return
+    files = list(dist_dir.glob("*.html")) + list((dist_dir / "assets").glob("*.js")) + list((dist_dir / "assets").glob("*.css"))
+    combined = "\n".join(f.read_text(encoding="utf-8", errors="ignore") for f in files)
+    assert "Made with AI" not in combined
+    assert "Open sample pipeline" not in combined
+    assert "#7c5cff" not in combined.lower()
+    assert "#25186a" not in combined.lower()
+    assert "#0b0b10" not in combined.lower()
+    assert "#12121a" not in combined.lower()
+    assert "rounded-full" not in combined
