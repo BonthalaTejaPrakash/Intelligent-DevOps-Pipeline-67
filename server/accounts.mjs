@@ -54,14 +54,14 @@ async function accountAction({e,path,method,body,c,set,json,redirect,url,request
  if(path==='auth/google'&&method==='POST'){
   requireConfig(e,['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET']);
   const state=random(),verifier=random();set('google',state+'.'+verifier,600);
-  return json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:url.origin+'/api/auth/callback',response_type:'code',scope:'openid email',state,code_challenge:await digest(verifier),code_challenge_method:'S256'})});
+  return json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:url.origin+'/api/auth/callback',response_type:'code',scope:'openid email',prompt:'select_account',state,code_challenge:await digest(verifier),code_challenge_method:'S256'})});
  }
  if(path==='auth/google/link'&&method==='POST'){
   requireConfig(e,['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET']);
   const [current]=c('session')?await q('select u.id from sessions s join users u on u.id=s.user_id where s.digest=? and s.expires>?',[await digest(c('session')),Date.now()]):[];
   if(!current)fail(401,'Sign in before connecting Google.');
   const state=random(),verifier=random();set('google',state+'.'+verifier+'.link',600);
-  return json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:url.origin+'/api/auth/callback',response_type:'code',scope:'openid email',state,code_challenge:await digest(verifier),code_challenge_method:'S256'})});
+  return json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:url.origin+'/api/auth/callback',response_type:'code',scope:'openid email',prompt:'select_account',state,code_challenge:await digest(verifier),code_challenge_method:'S256'})});
  }
  if(path==='auth/callback'){
   const [state,verifier,flow]=(c('google')||'').split('.');

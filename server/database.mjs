@@ -3,6 +3,17 @@ const jsonColumns=new Set(['stages','value','projects','pipelines','execution_ba
 const stmt=(e,sql,values=[])=>e.DB.prepare(sql).bind(...values);
 async function rowsOf(e,sql,values=[]){return (await stmt(e,sql,values).all()).results;}
 function ident(name){if(!/^[a-z_]+$/.test(name))throw Error('Invalid database field');return '"'+name+'"';}
+// Saved project and limit control the displayed workflow set. Checked IDs are monitoring selections.
+function monitoringFilter(org){
+ const sql=`(not exists(select 1 from workspace_preferences where organization_id=? and user_id=? and key='selection' and json_extract(value,'$.applied')=1)
+ or (pipeline_runs.project_id,pipeline_runs.pipeline) in (
+ select w.project_id,w.name from pipelines w join workspace_preferences pref on pref.organization_id=w.organization_id
+ where w.organization_id=? and pref.user_id=? and pref.key='selection'
+ and (coalesce(json_extract(pref.value,'$.project'),'')='' or w.project_id=json_extract(pref.value,'$.project'))
+ order by w.name collate nocase,w.id limit (select max(0,min(3000,cast(json_extract(value,'$.capacity') as integer))) from workspace_preferences where organization_id=? and user_id=? and key='selection')
+ ))`;
+ return {sql,values:Array(6).fill(org)};
+}
 const dbTables=new Set('projects pipeline_runs workspace_preferences calendar_events integrations connector_secrets sync_jobs notification_events notification_deliveries telegram_links pipelines audit_logs execution_requests'.split(' '));
 async function rest(e,path,{method='GET',body,userId}={}){
  const [table,query]=path.split('?'),params=new URLSearchParams(query);
@@ -21,6 +32,7 @@ async function rest(e,path,{method='GET',body,userId}={}){
   return 'json_object('+list.split(',').map(k=>{const col=ident(k);return "'"+k+"',"+ident(rel)+'.'+col;}).join(',')+') as '+ident(rel);
  }).join(',');
  for(const [key,v] of params){
+  if(key==='monitoring'&&table==='pipeline_runs'&&userId){const filter=monitoringFilter(userId);conditions.push(filter.sql);bindings.push(...filter.values);continue;}
   if(['select','on_conflict','order','offset','limit'].includes(key))continue;
   const field=key==='execution_batches.organization_id'?'execution_batches.organization_id':name+'.'+ident(key);
   const sep=v.indexOf('.'),op=v.slice(0,sep),value=v.slice(sep+1);
@@ -54,12 +66,30 @@ async function rest(e,path,{method='GET',body,userId}={}){
 }
 async function procedure(e,op,b,user){
  const query=(s,v)=>rowsOf(e,s,v);
- if(op==='daily_activity')return query("select date(started_at) day,count(*) total,sum(status='success') successful,sum(status='failed') failed,sum(status='running') running,sum(status='cancelled') cancelled from pipeline_runs where organization_id=? and date(started_at) between ? and ? group by day order by day",[user,b.start_day,b.end_day]);
+ if(op==='daily_activity'){const filter=b.monitoring?monitoringFilter(user):{sql:'1',values:[]};return query("select date(started_at) day,count(*) total,sum(status='success') successful,sum(status='failed') failed,sum(status='running') running,sum(status='cancelled') cancelled,count(duration_s) timed,sum(duration_s) seconds from pipeline_runs where organization_id=? and date(started_at) between ? and ? and "+filter.sql+(b.project?" and project_id=?":"")+" group by day order by day",[user,b.start_day,b.end_day,...filter.values,...(b.project?[b.project]:[])]);}
  if(op==='order_projects')return query("update projects set position=(select key from json_each(?) where value=projects.id) where organization_id=? and id in(select value from json_each(?))",[JSON.stringify(b.ids),user,JSON.stringify(b.ids)]);
  if(op==='store_connection')return e.DB.batch([stmt(e,'insert into integrations(organization_id,provider,account) values(?,?,?) on conflict(organization_id,provider) do update set account=excluded.account,last_sync_at=null,verified_at='+dbTime,[b.org_id,b.kind,b.account_name]),stmt(e,'insert into connector_secrets values(?,?,?) on conflict(organization_id,provider) do update set ciphertext=excluded.ciphertext',[b.org_id,b.kind,b.secret_value])]);
  if(op==='claim_sync'||op==='claim_delivery'){
   const table=op==='claim_sync'?'sync_jobs':'notification_deliveries';
-  return query('update '+table+" set state='processing',tries=tries+1,lease=?,available_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+3 minutes') where id=(select id from "+table+" where state in ('queued','processing') and available_at<="+dbTime+" order by available_at limit 1) returning *",[crypto.randomUUID()]);
+  const scoped=Boolean(b.org_id);
+  const scope=op==='claim_sync'?'organization_id=?':'event_id in (select id from notification_events where organization_id=?)';
+  return query('update '+table+" set state='processing',tries=tries+1,lease=?,available_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+3 minutes') where id=(select id from "+table+" where state in ('queued','processing') and available_at<="+dbTime+(scoped?" and "+scope:"")+" order by available_at limit 1) returning *",scoped?[crypto.randomUUID(),b.org_id]:[crypto.randomUUID()]);
+ }
+ if(op==='tick_inactivity'){
+  const scope=b.org_id?' and pref.organization_id=?':'';
+  return query(`with tracked as (
+   select pref.organization_id,w.id,w.name,p.name project,cast(json_extract(rule.value,'$.days') as integer) days,
+    max(r.started_at) last_run
+   from workspace_preferences pref join json_each(pref.value) rule
+   join pipelines w on w.id=json_extract(rule.value,'$.id') and w.organization_id=pref.organization_id
+   join projects p on p.id=w.project_id and p.organization_id=w.organization_id
+   join pipeline_runs r on r.organization_id=w.organization_id and r.project_id=w.project_id and r.pipeline=w.name
+   where pref.key='inactivity-rules' and pref.user_id=pref.organization_id`+scope+` group by pref.organization_id,w.id,days
+  )
+  insert or ignore into notification_events(organization_id,event_key,kind,title,detail)
+  select organization_id,'dormant:'||id||':'||days||':'||last_run,'dormant','Inactive workflow: '||name,
+   project||' has no recorded runs for at least '||days||' days. Last run: '||date(last_run)||' UTC.'
+  from tracked where days between 1 and 3650 and julianday(last_run)<=julianday('now','-'||days||' days')`,b.org_id?[b.org_id]:[]);
  }
  if(op==='tick_reminders')return query("insert or ignore into notification_events(organization_id,event_key,kind,title,detail) select e.organization_id,'review:'||e.id||':'||e.scheduled_at,'review',e.title,p.name from calendar_events e join projects p on p.id=e.project_id where e.completed_at is null and e.scheduled_at<="+dbTime+" and (p.reviewed_at is null or p.reviewed_at<e.created_at)");
  const schedule="insert or ignore into sync_jobs(organization_id,provider,project_id,repo,phase) select p.organization_id,p.provider,p.id,p.name,case when p.provider='github' then 'workflows' else 'runs' end from projects p join integrations i using(organization_id,provider) where p.monitored and p.status='Active' ";

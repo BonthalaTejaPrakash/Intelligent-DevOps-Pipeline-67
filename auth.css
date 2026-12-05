@@ -469,3 +469,11 @@ input[type="checkbox"] { min-height: auto; accent-color: #111111; }
   .auth-layout .auth-flow { display: none; }
   .auth-main { align-content: start; padding: 28px 24px 24px; }
 }
+
+.activity-plot { display:flex; height:160px; gap:2px; margin:8px 0; border-bottom:1px solid #999; overflow-x:auto; }
+.activity-plot button { display:flex; flex:1 0 5px; flex-direction:column-reverse; padding:0; height:100%; background:transparent; border:0; cursor:pointer; }
+.activity-plot button:hover,.activity-plot button:focus-visible { background:#eee; }
+.activity-plot button span { width:100%; min-height:1px; }
+.activity-legend { display:flex; flex-wrap:wrap; gap:12px; margin:14px 0; }
+.activity-legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; }
+.chart-metric { text-align:left; cursor:pointer; color:inherit; font:inherit; }

@@ -11,21 +11,26 @@ export async function providerFetch(url,token,options={}){
  if(!r.ok)throw Error('Provider returned HTTP '+r.status+(r.status===403?' (check installation, permissions or quota)':''));
  return r.json();
 }
+function oauthClient(env,id){
+ const prefix=id.toUpperCase();
+ if(id==='gmail'&&!(env.GMAIL_CLIENT_ID&&env.GMAIL_CLIENT_SECRET))return {client:env.GOOGLE_CLIENT_ID,secret:env.GOOGLE_CLIENT_SECRET};
+ return {client:env[prefix+'_CLIENT_ID'],secret:env[prefix+'_CLIENT_SECRET']};
+}
 export async function credentials(id,env,params){
- const client=env[id.toUpperCase()+'_CLIENT_ID'],secret=env[id.toUpperCase()+'_CLIENT_SECRET'];
+ const {client,secret}=oauthClient(env,id);
  const body=new URLSearchParams({...params,...(id==='bitbucket'?{}:{client_id:client,client_secret:secret})});
  const r=await fetch(providers[id].token,{method:'POST',headers:{Accept:'application/json',...(id==='bitbucket'?{Authorization:'Basic '+btoa(client+':'+secret)}:{})},body,redirect:'manual',signal:AbortSignal.timeout(15000)});
  const value=await r.json();if(!r.ok||!value.access_token)throw Error('Provider authorization failed. Reconnect and check the callback configuration.');
  return {...value,expires_at:value.expires_in?Date.now()+value.expires_in*1000:null};
 }
-export async function discover(id,token,page,env){
+export async function discover(id,token,page,env,{size=30}={}){
  if(id==='azure'){
  const org=encode(env.AZURE_ORGANIZATION);
  const data=await providerFetch('https://dev.azure.com/'+org+'/_apis/projects?api-version=7.1&$top=30&$skip='+((page-1)*30),token);
  return data.value.map(p=>({external_id:p.id,name:p.name,description:p.description||'',repository_url:'https://dev.azure.com/'+org+'/'+encode(p.name)}));
  }
  const a=providers[id].api;
- const raw=await providerFetch(a+({github:'/user/repos?per_page=30&sort=updated&page=',gitlab:'/projects?membership=true&per_page=30&page=',bitbucket:'/repositories?role=member&pagelen=30&page='}[id])+page,token);
+ const raw=await providerFetch(a+({github:'/user/repos?per_page='+size+'&sort='+(size===100?'full_name&direction=asc':'updated')+'&page=',gitlab:'/projects?membership=true&per_page=30&page=',bitbucket:'/repositories?role=member&pagelen=30&page='}[id])+page,token);
  return (raw.values instanceof Array?raw.values:raw).map(r=>({external_id:String(r.id??r.uuid),name:r.full_name||r.path_with_namespace,description:r.description||'',branch:r.default_branch||r.mainbranch?.name,repository_url:r.html_url||r.web_url||r.links?.html?.href}));
 }
 export async function fetchRuns(id,repo,page,token,env,cursor){

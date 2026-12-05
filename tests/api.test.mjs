@@ -9,6 +9,7 @@ async function completeGoogleOAuth(env,identity,{link=false,sessionCookie=''}={}
  const begin=await send(link?'/api/auth/google/link':'/api/auth/google',{method:'POST',headers},env);
  if(!begin.ok)return begin;
  const {url}=await begin.json(),state=new URL(url).searchParams.get('state'),googleCookie=begin.headers.get('set-cookie').split(';')[0];
+ assert.equal(new URL(url).searchParams.get('prompt'),'select_account');
  const originalFetch=globalThis.fetch;
  globalThis.fetch=async(input,init)=>{
   const target=String(input);
