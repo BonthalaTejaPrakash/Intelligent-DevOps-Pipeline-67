@@ -477,3 +477,5 @@ input[type="checkbox"] { min-height: auto; accent-color: #111111; }
 .activity-legend { display:flex; flex-wrap:wrap; gap:12px; margin:14px 0; }
 .activity-legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; }
 .chart-metric { text-align:left; cursor:pointer; color:inherit; font:inherit; }
+
+.auth-providers { display: grid; gap: 8px; }

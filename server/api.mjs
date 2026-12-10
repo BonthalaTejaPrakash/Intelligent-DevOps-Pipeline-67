@@ -89,11 +89,11 @@ export async function api(request,e,ctx){
  return json({ok:true});}
  if(!['GET','POST'].includes(method))fail(405,'Unsupported method.');
  if(method==='POST'&&request.headers.get('Origin')!==url.origin)fail(403,'Origin verification failed.');
- if(path==='status')return json({telegramEnabled:Boolean(e.TELEGRAM_BOT_TOKEN&&e.TELEGRAM_WEBHOOK_SECRET&&e.CONNECTOR_ENCRYPTION_KEY),recoveryEmailEnabled:Boolean(e.RESET_EMAIL_API_KEY&&e.RESET_EMAIL_FROM),googleEnabled:Boolean(e.GOOGLE_CLIENT_ID&&e.GOOGLE_CLIENT_SECRET),authReady:Boolean(e.DB),connectors:Object.fromEntries([...Object.keys(providers),...guidedNames].map(p=>[p,configured(e,p)]))});
+ if(path==='status')return json({githubLoginEnabled:Boolean(e.GITHUB_LOGIN_CLIENT_ID&&e.GITHUB_LOGIN_CLIENT_SECRET),telegramEnabled:Boolean(e.TELEGRAM_BOT_TOKEN&&e.TELEGRAM_WEBHOOK_SECRET&&e.CONNECTOR_ENCRYPTION_KEY),recoveryEmailEnabled:Boolean(e.RESET_EMAIL_API_KEY&&e.RESET_EMAIL_FROM),googleEnabled:Boolean(e.GOOGLE_CLIENT_ID&&e.GOOGLE_CLIENT_SECRET),authReady:Boolean(e.DB),connectors:Object.fromEntries([...Object.keys(providers),...guidedNames].map(p=>[p,configured(e,p)]))});
  if(!e.DB)fail(503,'Workspace database unavailable.');
  let body={};if(method==='POST'){const s=await request.text();if(s.length>2e6)fail(413,'Request too large.');try{body=s?JSON.parse(s):{};}catch{fail(400,'Invalid JSON.');}}
  if(path.startsWith('auth/')&&path!=='auth/password'){const result=await accountAction({e,path,method,body,c,set,json,redirect,url,request});if(result)return result;}
- const [user]=c('session')?await rowsOf(e,'select u.id,u.email,u.google_id from sessions s join users u on u.id=s.user_id where s.digest=? and s.expires>?',[await digest(c('session')),Date.now()]):[];
+ const [user]=c('session')?await rowsOf(e,'select u.id,u.email,u.google_id,u.github_id,u.display_name from sessions s join users u on u.id=s.user_id where s.digest=? and s.expires>?',[await digest(c('session')),Date.now()]):[];
  if(!user)fail(401,'Sign in to your workspace.');
  if(path.startsWith('access/')){
   const roles=['administrator','devops_engineer','developer','viewer'];
@@ -235,7 +235,7 @@ export async function api(request,e,ctx){
   return json({ok:true});
  }
  if(path==='telegram/disconnect'&&method==='POST'){await admin(e,'integrations?'+scope+'&provider=eq.telegram',{method:'DELETE'});return json({ok:true});}
- if(path==='me')return json({email:user.email,googleLinked:Boolean(user.google_id)});
+ if(path==='me')return json({email:user.email,name:user.display_name,githubLinked:Boolean(user.github_id),googleLinked:Boolean(user.google_id)});
  if(path==='auth/password'&&method==='POST'){const hash=await passwordHash(body.password);await e.DB.batch([stmt(e,'update users set password=? where id=?',[hash,org]),stmt(e,'delete from sessions where user_id=? and digest<>?',[org,await digest(c('session'))]),stmt(e,'delete from resets where user_id=?',[org])]);return json({ok:true});}
  if(path==='projects'&&method==='GET')return json(await read('projects?'+scope+'&order=pinned.desc,position.asc,name.asc&limit=1000'));
  if(path==='workflows'){
