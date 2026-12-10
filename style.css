@@ -2,3 +2,51 @@ body{font-size:16px}.page{padding:32px clamp(18px,4vw,60px);margin:0 auto}.page 
 
 
 .legal{margin:0;background:#141414;color:#f5f2e8;font:1rem/1.65 system-ui,sans-serif}.legal main{max-width:46rem;margin:auto;padding:3rem 1.25rem}.legal a,.legal-links a{color:#ffd166;text-decoration:underline}.legal-links{display:flex;flex-wrap:wrap;gap:1rem;font-size:.9rem}.tag{border-radius:6px}
+
+.pipeline-filter { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 12px; }
+.pipeline-filter label { flex: 0 1 270px; min-width: 0; }
+.pipeline-filter input, .pipeline-filter select { width: 100%; min-width: 0; }
+.pipeline-groups { display: grid; gap: 14px; margin-top: 14px; }
+.pipeline-group { min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.pipeline-group h3, .pipeline-group strong { overflow-wrap: anywhere; }
+.pipeline-group ul, .prediction-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.pipeline-group li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 16rem); gap: 6px 18px; border-top: 1px solid var(--line); padding: 10px 0; }
+.pipeline-group li > span { color: var(--muted); overflow-wrap: anywhere; }
+.pipeline-age { display: block; }
+.prediction-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.prediction-score { display: block; font-size: clamp(2.25rem, 4vw, 3.25rem); font-weight: 700; line-height: 1.15; margin-top: 12px; }
+.prediction-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 8px 14px; margin: 14px 0 0; }
+.prediction-metrics > div, .prediction-list > li { min-width: 0; border-top: 1px solid var(--line); padding-top: 9px; }
+.prediction-metrics dt { color: var(--muted); }
+.prediction-metrics dd { margin: 3px 0 0; font-size: 1.2em; font-weight: 700; }
+.prediction-list > li + li { margin-top: 8px; }
+.prediction-list p { margin: 3px 0 6px; overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+ .pipeline-group li, .prediction-columns { grid-template-columns: minmax(0, 1fr); }
+ .pipeline-filter label { flex: 1 1 100%; }
+}
+
+.main-projects { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 12px; margin-top: 14px; }
+.project-row.main-project { display: grid; min-width: 0; gap: 12px; align-content: start; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.main-project-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.main-project-title > div { min-width: 0; }
+.main-project-title h3, .main-project-description { overflow-wrap: anywhere; }
+.main-project p { margin: 3px 0 0; color: var(--muted); }
+.main-project-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.main-project-fields select { width: 100%; min-width: 0; }
+.main-project-actions { border-top: 1px solid var(--line); padding-top: 10px; }
+
+a.chart-metric { display: grid; align-content: space-between; gap: 10px; }
+a.chart-metric:hover, a.chart-metric:focus-visible { border-color: var(--accent); }
+.metric-pages { margin-top: 12px; }
+
+button.chart-metric { display: grid; text-align: left; align-content: space-between; gap: 10px; }
+button.chart-metric:hover, button.chart-metric:focus-visible { border-color: var(--accent); }
+.overview-dialog { width: min(960px, calc(100% - 24px)); max-width: 100%; max-height: min(86dvh, 900px); border: 1px solid var(--line); border-radius: 16px; padding: 0; color: var(--fg); background: var(--surface); overflow: auto; }
+.overview-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.overview-dialog-header { position: sticky; top: 0; z-index: 1; display: flex; gap: 12px; justify-content: space-between; align-items: center; background: var(--surface); border-bottom: 1px solid var(--line); padding: 14px 18px; }
+.overview-dialog-header h2 { font-size: clamp(1.1rem, 2vw, 1.45rem); }
+.overview-dialog-body { display: grid; min-width: 0; gap: 12px; padding: 14px 18px 18px; }
+.overview-dialog-body > p { margin: 0; color: var(--muted); }
+
+.account-menu{position:relative}.account-menu summary{cursor:pointer;list-style:none}.account-menu-items{position:absolute;right:0;top:100%;z-index:30;display:grid;gap:.4rem;padding:.5rem;background:var(--surface,#fff);border:1px solid var(--line,#ccc);border-radius:.5rem;min-width:10rem}

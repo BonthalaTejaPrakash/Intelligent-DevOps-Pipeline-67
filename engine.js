@@ -69,8 +69,11 @@ function analyse(rows){
     const vs=data.map(r=>r.seconds[i]).filter(v=>v!==null).sort((a,b)=>a-b);
     return {name:s,n:vs.length,average:vs.length?mean(vs):null,p95:vs.length?vs[Math.ceil(vs.length*.95)-1]:null,action:action[i]};
   });
-  const base={stages:stageStats,model:null};
-  if(train.length<12||new Set(train.map(s=>s.y)).size<2)return base;
+  const minimum=12;
+  const failed=train.filter(example=>example.y===1).length;
+  const readiness={minimum,training:train.length,successful:train.length-failed,failed,evaluation:test.length};
+  const base={stages:stageStats,readiness,model:null};
+  if(train.length<minimum||!readiness.successful||!readiness.failed)return base;
   const means=train[0].x.map((_,i)=>mean(train.map(s=>s.x[i])));
   const std=means.map((mu,i)=>Math.sqrt(mean(train.map(s=>(s.x[i]-mu)**2)))||1);
   const norm=x=>x.map((v,i)=>Math.max(-8,Math.min(8,(v-means[i])/std[i])));
@@ -86,7 +89,7 @@ function analyse(rows){
   const x=norm(features(completed.slice(-5))),prob=score(x);
   const impacts=x.map((v,i)=>({i,value:v*weights[i+1]})).sort((a,b)=>b.value-a.value);
   const majority=Number(mean(train.map(s=>s.y))>=.5);
-  return {...base,model:{prob,impacts,cm,train:train.length,test:test.length,baseline:test.filter(s=>s.y===majority).length/test.length}};
+  return {...base,model:{weights,means,std,features:features(completed.slice(-5)),prob,impacts,cm,train:train.length,test:test.length,baseline:test.filter(s=>s.y===majority).length/test.length}};
 }
 onmessage=e=>{
   try{const {op,input}=e.data;postMessage({value:op==='parse'?parse(input):analyse(input)});}

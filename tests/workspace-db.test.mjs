@@ -18,8 +18,26 @@ test('accounts, private reports and pipeline data persist across restarts and ar
   assert.equal((await send('auth/login','',{email,password:'wrong-password'})).status,401);
   await ok('import',a,{name:'Build',rows:[{id:'1',time:Date.now(),status:1,duration:12,seconds:[1,2,3,6]}]});
   const [project]=await (await ok('projects',a)).json();assert.equal(project.name,'Build');
+  const analysis=await (await ok('analysis?project='+project.id,a)).json();
+  assert.equal(analysis.counts.total,1);assert.equal(analysis.counts.failed,1);assert.equal(analysis.rows.length,1);
+  const privateAnalysis=await (await ok('analysis?project='+project.id,b)).json();
+  assert.equal(privateAnalysis.counts.total,0);assert.deepEqual(privateAnalysis.rows,[]);
   assert.deepEqual(await (await ok('projects',b)).json(),[]);
+  const [summary]=await (await ok('workflow-summary',a)).json();
+  assert.equal(summary.runs,1);assert.equal(summary.failures,1);assert.equal(summary.avg_seconds,12);
+  assert.deepEqual(await (await ok('workflow-summary',b)).json(),[]);
+  assert.deepEqual(await (await ok('audit',b)).json(),[]);
+
   assert.equal((await (await ok('runs',a)).json())[0].projects.name,'Build');
+  const date=new Date().toISOString().slice(0,10);
+  const breakdown='activity/breakdown?start='+date+'&end='+date;
+  const failed=await (await ok(breakdown+'&status=failed',a)).json();
+  assert.equal(failed.runs.length,1);
+  assert.deepEqual(failed.runs[0].projects,{name:'Build',provider:'file',status:'Active'});
+  assert.equal(failed.outcomes[0].runs,1);
+  assert.equal((await (await ok(breakdown+'&status=success',a)).json()).runs.length,0);
+  assert.equal((await (await ok(breakdown+'&timed=1',a)).json()).percentiles.average,12);
+  assert.equal((await (await ok(breakdown,b)).json()).runs.length,0);
   await ok('preferences',a,{key:'selection-profile:test',value:{ids:[],capacity:50}});
   assert.deepEqual(await (await ok('selection-profiles',a)).json(),['test']);
   await ok('calendar',a,{project_id:project.id,title:'Review',scheduled_at:new Date().toISOString()});

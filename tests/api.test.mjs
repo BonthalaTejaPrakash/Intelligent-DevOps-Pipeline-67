@@ -9,6 +9,7 @@ async function completeGoogleOAuth(env,identity,{link=false,sessionCookie=''}={}
  const begin=await send(link?'/api/auth/google/link':'/api/auth/google',{method:'POST',headers},env);
  if(!begin.ok)return begin;
  const {url}=await begin.json(),state=new URL(url).searchParams.get('state'),googleCookie=begin.headers.get('set-cookie').split(';')[0];
+ assert.equal(new URL(url).searchParams.get('prompt'),'select_account');
  const originalFetch=globalThis.fetch;
  globalThis.fetch=async(input,init)=>{
   const target=String(input);
@@ -54,3 +55,31 @@ test('Google sign-in requires password authentication before linking an existing
 });
 test('production assets contain no generated sample runs or device database',async()=>{for(const path of ['/','/workspace.js','/engine.js']){const r=await send(path);assert.equal(r.status,200);assert.doesNotMatch(await r.text(),/function sample\(|indexedDB\.open|Open sample pipeline|localStorage\.setItem/);}});
 
+
+test('GitHub sign-in checks state and requires explicit linking to an existing named account',async()=>{
+ const db=openDatabase(':memory:'),env={DB:db,GITHUB_LOGIN_CLIENT_ID:'test',GITHUB_LOGIN_CLIENT_SECRET:'test'};
+ const originalFetch=globalThis.fetch;
+ const email='github-user@example.test';
+ try{
+  const signup=await send('/api/auth/signup',{method:'POST',headers:{Origin:host},body:JSON.stringify({name:'Workspace User',email,password:'workspace-password'})},env);
+  const session=signup.headers.get('set-cookie').split(';')[0];
+  globalThis.fetch=async input=>{
+   const fixtures={'https://github.com/login/oauth/access_token':{access_token:'test-token'},'https://api.github.com/user':{id:42},'https://api.github.com/user/emails':[{email,primary:true,verified:true}]};
+   assert.ok(Object.hasOwn(fixtures,String(input)));
+   return Response.json(fixtures[String(input)]);
+  };
+  async function callback(link=false,valid=true){
+   const begin=await send('/api/auth/github'+(link?'/link':''),{method:'POST',headers:{Origin:host,Cookie:link?session:''}},env);
+   const state=new URL((await begin.json()).url).searchParams.get('state');
+   const flow=begin.headers.get('set-cookie').split(';')[0];
+   return send('/api/auth/github/callback?'+new URLSearchParams({state:valid?state:'wrong',code:'test-code'}),{headers:{Cookie:link?session+'; '+flow:flow}},env);
+  }
+  assert.equal((await callback(false,false)).status,400);
+  assert.match((await callback()).headers.get('location'),/github-existing/);
+  assert.equal((await callback(true)).headers.get('location'),'/#account');
+  const signedIn=await callback();
+  assert.equal(signedIn.headers.get('location'),'/#continue');
+  const me=await send('/api/me',{headers:{Cookie:session}},env);
+  assert.deepEqual(await me.json(),{email,name:'Workspace User',githubLinked:true,googleLinked:false});
+ }finally{globalThis.fetch=originalFetch;db.close();}
+});

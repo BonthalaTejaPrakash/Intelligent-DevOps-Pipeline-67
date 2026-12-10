@@ -15,9 +15,9 @@ async function accountAction({e,path,method,body,c,set,json,redirect,url,request
   const token=random();
   await q('insert into sessions values(?,?,?)',[await digest(token),id,Date.now()+30*86400000]);set('session',token,30*86400);
  }
- async function create(password,googleId){
+ async function create({address=email,password=null,googleId=null,githubId=null,name=null}){
   const id=crypto.randomUUID();
-  await e.DB.batch([stmt(e,'insert into users values(?,?,?,?)',[id,email,password,googleId]),stmt(e,'insert into organizations(id) values(?)',[id]),stmt(e,'insert into organization_members values(?,?,?)',[id,id,'owner'])]);return id;
+  await e.DB.batch([stmt(e,'insert into users(id,email,password,google_id,github_id,display_name) values(?,?,?,?,?,?)',[id,address,password,googleId,githubId,name]),stmt(e,'insert into organizations(id) values(?)',[id]),stmt(e,'insert into organization_members values(?,?,?)',[id,id,'owner'])]);return id;
  }
  if(path==='auth/logout'&&method==='POST'){
   if(c('session'))await q('delete from sessions where digest=?',[await digest(c('session'))]);set('session','',0);return json({ok:true});
@@ -29,7 +29,9 @@ async function accountAction({e,path,method,body,c,set,json,redirect,url,request
   const [account]=await q('select * from users where email=?',[email]);
   if(path==='auth/signup'){
    if(account)fail(409,'This email is already registered.');
-   const id=await create(await passwordHash(body.password),null);await start(id);return json({signedIn:true});
+   const name=typeof body.name==='string'?body.name.trim():null;
+   if(body.name!==undefined&&(!name||name.length>100))fail(400,'Enter a name up to 100 characters.');
+   const id=await create({password:await passwordHash(body.password),name});await start(id);return json({signedIn:true});
   }
   if(path==='auth/login'){
    const value=await passwordHash(body.password,account?.password?.split('.')[0]||random());
@@ -51,17 +53,69 @@ async function accountAction({e,path,method,body,c,set,json,redirect,url,request
   const result=await e.DB.batch([stmt(e,'update users set password=? where id=('+lookup+') returning id',[hash,...args]),stmt(e,'delete from sessions where user_id=('+lookup+')',args),stmt(e,'delete from resets where user_id=('+lookup+')',args)]);
   if(!result[0].results.length)fail(400,'Reset link expired. Request another link.');return json({ok:true});
  }
+ const githubCallback=url.origin+'/api/auth/github/callback';
+ const githubConfig=['GITHUB_LOGIN_CLIENT_ID','GITHUB_LOGIN_CLIENT_SECRET'];
+ const currentAccount=async()=>c('session')?(await q('select u.id,u.email from sessions s join users u on u.id=s.user_id where s.digest=? and s.expires>?',[await digest(c('session')),Date.now()]))[0]:null;
+ if(['auth/github','auth/github/link'].includes(path)&&method==='POST'){
+  requireConfig(e,githubConfig);
+  const linking=path.endsWith('/link'),current=linking?await currentAccount():null;
+  if(linking&&!current)fail(401,'Sign in before connecting GitHub.');
+  const state=random(),verifier=random();
+  set('github-login',[state,verifier,current?.id||''].join('.'),600);
+  return json({url:'https://github.com/login/oauth/authorize?'+new URLSearchParams({
+   client_id:e.GITHUB_LOGIN_CLIENT_ID,redirect_uri:githubCallback,scope:'user:email',state,
+   code_challenge:await digest(verifier),code_challenge_method:'S256'
+  })});
+ }
+ if(path==='auth/github/callback'&&method==='GET'){
+  requireConfig(e,githubConfig);
+  const [state,verifier,linkId]=(c('github-login')||'').split('.');
+  const code=url.searchParams.get('code');
+  if(!verifier||state!==url.searchParams.get('state'))fail(400,'GitHub authorization expired.');
+  set('github-login','',0);
+  if(!code)return redirect('/?auth=github-cancelled#account');
+  const exchange=await fetch('https://github.com/login/oauth/access_token',{method:'POST',headers:{Accept:'application/json'},body:new URLSearchParams({
+   client_id:e.GITHUB_LOGIN_CLIENT_ID,client_secret:e.GITHUB_LOGIN_CLIENT_SECRET,redirect_uri:githubCallback,code,code_verifier:verifier
+  })});
+  const token=exchange.ok?(await exchange.json()).access_token:null;
+  if(!token)fail(401,'GitHub authorization failed.');
+  const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'DevOps-Intelligence'};
+  const identity=await fetch('https://api.github.com/user',{headers});
+  const profile=identity.ok?await identity.json():{};
+  if(!Number.isSafeInteger(profile.id)||profile.id<=0)fail(401,'GitHub identity could not be verified.');
+  const githubId=String(profile.id),[linked]=await q('select id from users where github_id=?',[githubId]);
+  if(linked&&!linkId){await start(linked.id);return redirect('/#continue');}
+  const response=await fetch('https://api.github.com/user/emails',{headers});
+  const addresses=response.ok?await response.json():[];
+  const address=Array.isArray(addresses)?addresses.find(entry=>entry.primary&&entry.verified===true)?.email?.trim().toLowerCase():null;
+  if(!address||address.length>254||!/^\S+@\S+\.\S+$/.test(address))return redirect('/?auth=github-email#account');
+  if(linkId){
+   const current=await currentAccount();
+   if(current?.id!==linkId)fail(401,'Sign in again before connecting GitHub.');
+   if(address!==current.email)return redirect('/?auth=github-email#account');
+   if(linked&&linked.id!==current.id)return redirect('/?auth=github-linked#account');
+   if(!linked){
+    const [updated]=await q('update users set github_id=? where id=? and github_id is null returning id',[githubId,current.id]);
+    if(!updated)return redirect('/?auth=github-linked#account');
+   }
+   return redirect('/#account');
+  }
+  const [existing]=await q('select id from users where email=?',[address]);
+  if(existing)return redirect('/?auth=github-existing#account');
+  const name=String(profile.name||profile.login||'').trim().slice(0,100)||null;
+  await start(await create({address,githubId,name}));return redirect('/#continue');
+ }
  if(path==='auth/google'&&method==='POST'){
   requireConfig(e,['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET']);
   const state=random(),verifier=random();set('google',state+'.'+verifier,600);
-  return json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:url.origin+'/api/auth/callback',response_type:'code',scope:'openid email',state,code_challenge:await digest(verifier),code_challenge_method:'S256'})});
+  return json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:url.origin+'/api/auth/callback',response_type:'code',scope:'openid email',prompt:'select_account',state,code_challenge:await digest(verifier),code_challenge_method:'S256'})});
  }
  if(path==='auth/google/link'&&method==='POST'){
   requireConfig(e,['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET']);
   const [current]=c('session')?await q('select u.id from sessions s join users u on u.id=s.user_id where s.digest=? and s.expires>?',[await digest(c('session')),Date.now()]):[];
   if(!current)fail(401,'Sign in before connecting Google.');
   const state=random(),verifier=random();set('google',state+'.'+verifier+'.link',600);
-  return json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:url.origin+'/api/auth/callback',response_type:'code',scope:'openid email',state,code_challenge:await digest(verifier),code_challenge_method:'S256'})});
+  return json({url:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:url.origin+'/api/auth/callback',response_type:'code',scope:'openid email',prompt:'select_account',state,code_challenge:await digest(verifier),code_challenge_method:'S256'})});
  }
  if(path==='auth/callback'){
   const [state,verifier,flow]=(c('google')||'').split('.');
@@ -90,7 +144,7 @@ async function accountAction({e,path,method,body,c,set,json,redirect,url,request
   if(!id){
    const email=data.email.trim().toLowerCase(),[existing]=await q('select id,google_id from users where email=?',[email]);
    if(existing)return redirect('/?auth=google-existing#account');
-   id=crypto.randomUUID();await e.DB.batch([stmt(e,'insert into users values(?,?,null,?)',[id,email,data.sub]),stmt(e,'insert into organizations(id) values(?)',[id]),stmt(e,"insert into organization_members values(?,?,'owner')",[id,id])]);
+   id=await create({address:email,googleId:data.sub});
   }
   await start(id);return redirect('/#continue');
  }
